@@ -243,6 +243,9 @@ function updateViewChrome() {
   const layoutOn = useLayout();
   $('colhead').hidden = layoutOn;
   $('zoomCtl').hidden = !layoutOn;
+  // 字号只对逐句视图有意义：它调的是重排后的正文字号，和原版页面的缩放互不影响。
+  // 两个控件占同一个位置，切换视图时就地换成当前视图能用的那一个。
+  $('fontCtl').hidden = layoutOn || !state.doc;
   $('paneSwitch').hidden = !layoutOn;
   const layoutButton = $('viewSwitch').querySelector('[data-view="layout"]');
   if (layoutButton) {
@@ -817,7 +820,7 @@ function openExportMenu(anchor) {
 
 // ---------------------------------------------------------------- 弹出菜单
 // 第一层「⋮」放全局项（打开、历史、引擎、设置、主题、关于），
-// 第二层「⋯」只放当前论文相关项（字号、重译、导出）。
+// 第二层「⋯」只放当前论文相关项（重译、导出）；字号在阅读栏里，只在逐句视图出现。
 function placeMenu(menu, anchor) {
   const rect = anchor.getBoundingClientRect();
   const left = Math.max(12, Math.min(rect.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 12));
@@ -995,10 +998,43 @@ function toggleSide() {
   setSideCollapsed(!$('readerView').classList.contains('side-collapsed'));
 }
 
+// 关于界面里的更新提示：只有真的查到更新版才出现；查不到（断网、关闭检查）就安静地不显示。
+const RELEASES_LATEST = 'https://github.com/Treasure-moon/ECPreader/releases/latest';
+let aboutUpdateTimer = null;
+
+function renderAboutUpdate(info) {
+  const box = $('aboutUpdate');
+  if (!box) return;
+  const show = Boolean(info && info.enabled !== false && info.newer && info.latest);
+  box.hidden = !show;
+  if (!show) return;
+  const stamp = info.published ? `（${info.published}）` : '';
+  $('aboutUpdateTitle').textContent = '发现新版本';
+  $('aboutUpdateText').textContent = `最新发布是 ${info.latest}${stamp}，你现在用的是 ${info.current}。`;
+}
+
+async function refreshAboutUpdate(attempt = 0) {
+  clearTimeout(aboutUpdateTimer);
+  if ($('aboutModal').hidden) return;
+  try {
+    const info = await api.get('/api/updates');
+    if ($('aboutModal').hidden) return;
+    renderAboutUpdate(info);
+    // 第一次打开时后台才开始查，过一会儿再取一次缓存结果。
+    if (!info?.checked && info?.enabled !== false && attempt < 2) {
+      aboutUpdateTimer = setTimeout(() => refreshAboutUpdate(attempt + 1), 2600);
+    }
+  } catch {
+    /* 查不到版本不影响关于界面 */
+  }
+}
+
 function openAbout() {
   const version = document.querySelector('meta[name="ecp-version"]')?.content || '';
   $('aboutVersion').textContent = version;
+  renderAboutUpdate(null);
   openModal($('aboutModal'));
+  refreshAboutUpdate();
 }
 
 async function openExternal(url) {
@@ -1065,6 +1101,7 @@ function bind() {
   $('aboutModal').querySelectorAll('[data-external]').forEach((node) => {
     node.addEventListener('click', () => openExternal(node.dataset.external));
   });
+  $('btnAboutUpdate').addEventListener('click', () => openExternal(RELEASES_LATEST));
   $('btnTranslateAll').addEventListener('click', () => startTranslation(false));
   $('btnRetranslate').addEventListener('click', () => {
     closeDocMenu();
@@ -1139,11 +1176,15 @@ function bind() {
   $('zoomOut').addEventListener('click', () => layout.setZoom(layout.getZoom() - 0.1));
   $('zoomFit').addEventListener('click', () => layout.resetZoom());
 
-  // Ctrl + 滚轮缩放原版页面
+  // Ctrl + 滚轮：原版视图缩放页面，逐句视图调正文字号。
   $('paper').addEventListener('wheel', (event) => {
-    if (!event.ctrlKey || !useLayout()) return;
+    if (!event.ctrlKey || !state.doc) return;
     event.preventDefault();
-    layout.setZoom(layout.getZoom() + (event.deltaY < 0 ? 0.1 : -0.1));
+    if (useLayout()) {
+      layout.setZoom(layout.getZoom() + (event.deltaY < 0 ? 0.1 : -0.1));
+      return;
+    }
+    setFontSize(state.fontSize + (event.deltaY < 0 ? 1 : -1));
   }, { passive: false });
 
   // 随时记录当前标签的阅读位置；等切走再读会被平滑滚动动画打断。

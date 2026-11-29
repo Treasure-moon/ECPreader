@@ -27,7 +27,7 @@ os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
 # 版本检查会去「项目仓库」问最新版；测试里指向本机假接口，绝不联网。
 RELEASE_HITS: list[str] = []
-LATEST_TAG = "v1.7.1"
+LATEST_TAG = "v1.7.2"
 
 class MockReleases(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
@@ -53,9 +53,9 @@ class MockReleases(BaseHTTPRequestHandler):
             return
         body = json.dumps({
             "tag_name": LATEST_TAG,
-            "name": "ECPreader 1.7.1",
+            "name": "ECPreader 1.7.2",
             "published_at": "2026-12-01T08:00:00Z",
-            "body": "## 1.7.1 " + "- 修了目录里混进页眉的问题 " + "- 阅读助手可以提示更新",
+            "body": "## 1.7.2 " + "- 修了目录里混进页眉的问题 " + "- 阅读助手可以提示更新",
         }, ensure_ascii=False).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -272,7 +272,7 @@ def main() -> int:
 
         print("版本更新检查")
         info = httpx.post(f"{base}/api/updates/check", headers=headers, timeout=30).json()
-        check("查到最新版本", info.get("latest") == "1.7.1", json.dumps(info, ensure_ascii=False)[:300])
+        check("查到最新版本", info.get("latest") == "1.7.2", json.dumps(info, ensure_ascii=False)[:300])
         check("判断出有新版", info.get("newer") is True, str(info.get("newer")))
         check("带上发布说明", "修了目录" in (info.get("notes") or ""), (info.get("notes") or "")[:120])
         check("请求到了假仓库", len(RELEASE_HITS) >= 1, str(len(RELEASE_HITS)))
@@ -298,6 +298,17 @@ def main() -> int:
             updates_mod.SOURCE, updates_mod.RELEASES_PAGE = old_api, old_page
             updates_mod.refresh()
 
+        print("全局提示词")
+        check("全局提示词进入系统提示", "先给结论" in chat.system_prompt("先给结论。"))
+        check("空提示词不添加段落", "用户自己写的全局提示词" not in chat.system_prompt(""))
+        too_long = httpx.put(
+            f"{base}/api/settings",
+            json={"settings": {"chat_prompt": "长" * 2001}},
+            headers=headers,
+        ).json()
+        check("过长提示词被拒绝", too_long["settings"].get("chat_prompt") == "",
+              str(too_long["settings"].get("chat_prompt"))[:20])
+
         print("配置 AI 接口")
         httpx.put(
             f"{base}/api/settings",
@@ -307,6 +318,7 @@ def main() -> int:
                 "ai_base_url": f"http://127.0.0.1:{mock_port}/v1",
                 "ai_model": "mock-chat",
                 "free_email": USER_EMAIL,
+                "chat_prompt": "回答时先给一句话结论。",
             }},
             headers=headers,
         ).raise_for_status()
@@ -358,7 +370,7 @@ def main() -> int:
         )
         check(
             "资料里带上联网查到的最新版",
-            "联网查到的最新发布" in system_text and "1.7.1" in system_text,
+            "联网查到的最新发布" in system_text and "1.7.2" in system_text,
             system_text[:200],
         )
         check(
@@ -368,6 +380,7 @@ def main() -> int:
         )
         check("资料里没有本机数据目录", str(TEMP_DIR) not in system_text, "泄漏了数据目录")
         check("提示词要求软件类回答精炼", "6 行以内" in system_text, system_text[:120])
+        check("全局提示词随请求发出", "回答时先给一句话结论" in system_text, system_text[-200:])
         check("系统提示不算太大", len(system_text) < 40000, f"{len(system_text)} 字符")
         check("只发 system + 对话，没有别的角色", all(
             message["role"] in ("system", "user", "assistant") for message in sent["messages"]
@@ -498,6 +511,19 @@ async def browser_checks(base: str, doc_id: str) -> None:
         page.on("pageerror", lambda err: errors.append(str(err)))
         await page.goto(f"{base}/", wait_until="networkidle")
         await page.wait_for_selector("#recentList .recent-item", timeout=20000)
+
+        # 关于界面也要提示新版本（不用打开阅读助手）。
+        await page.locator("#btnAboutTop").click()
+        try:
+            await page.wait_for_selector("#aboutUpdate:not([hidden])", timeout=8000)
+            about_update = (await page.locator("#aboutUpdateText").inner_text()).strip()
+            check("关于界面提示有新版", "1.7.2" in about_update and "1.7.1" in about_update, about_update)
+            check("关于提示有查看入口", await page.locator("#btnAboutUpdate").is_visible())
+        except Exception as exc:  # noqa: BLE001
+            check("关于界面提示有新版", False, str(exc)[:80])
+        await page.locator('#aboutModal [data-close="about"]').last.click()
+        await page.wait_for_timeout(150)
+
         await page.locator("#recentList .recent-item").first.click()
         await page.wait_for_selector(".page-pair", timeout=30000)
         await page.wait_for_timeout(600)
@@ -507,8 +533,21 @@ async def browser_checks(base: str, doc_id: str) -> None:
         await page.locator("#btnChat").click()
         await page.wait_for_timeout(250)
         check("点击后打开悬浮窗", await page.locator("#chatPanel").is_visible())
-        disclaimer = (await page.locator(".chat-disclaimer").inner_text()).strip()
-        check("界面有免责声明", "费用、错误、产物" in disclaimer and "API Key" in disclaimer, disclaimer)
+        # 免责声明收进标题栏的「!」里，同一处可以写全局提示词。
+        await page.locator("#btnChatInfo").click()
+        await page.wait_for_timeout(300)
+        check("说明面板可打开", await page.locator("#chatInfo").is_visible())
+        disclaimer = (await page.locator(".chat-info-text").inner_text()).strip()
+        check("说明里有免责声明", "费用、错误、产物" in disclaimer and "API Key" in disclaimer, disclaimer)
+        check("说明面板里有全局提示词", await page.locator("#chatPrompt").is_visible())
+        await page.locator("#chatPrompt").fill("回答时先给一句话结论。")
+        await page.locator("#btnChatPromptSave").click()
+        await page.wait_for_timeout(500)
+        prompt_status = (await page.locator("#chatPromptStatus").inner_text()).strip()
+        check("全局提示词可保存", prompt_status == "已保存", prompt_status)
+        await page.locator("#btnChatInfoClose").click()
+        await page.wait_for_timeout(150)
+        check("说明面板可关闭", await page.locator("#chatInfo").is_hidden())
         check("空状态给出快捷提问", await page.locator(".chat-chip").first.is_visible())
         check("总结全文按钮标了整篇请求",
               await page.locator('.chat-chip[data-full="1"]').count() == 1)
@@ -516,7 +555,15 @@ async def browser_checks(base: str, doc_id: str) -> None:
         update_text = ""
         if update_line:
             update_text = (await page.locator(".chat-update").inner_text()).strip()
-        check("面板提示有新版", update_line == 1 and "1.7.1" in update_text, update_text)
+        check("面板提示有新版", update_line == 1 and "1.7.2" in update_text, update_text)
+        await page.locator(".chat-update-ignore").click()
+        await page.wait_for_timeout(150)
+        check("可以忽略这个版本", await page.locator(".chat-update").count() == 0)
+        await page.locator("#btnChatClose").click()
+        await page.wait_for_timeout(150)
+        await page.locator("#btnChat").click()
+        await page.wait_for_timeout(500)
+        check("忽略后重新打开不再提示", await page.locator(".chat-update").count() == 0)
 
         await page.locator(".chat-chip", has_text="总结全文").click()
         await page.wait_for_selector(".chat-msg.assistant .chat-text", timeout=20000)
@@ -524,6 +571,11 @@ async def browser_checks(base: str, doc_id: str) -> None:
         answer = (await page.locator(".chat-msg.assistant .chat-text").last.inner_text()).strip()
         check("快捷提问拿到流式回答", answer == "".join(REPLY_PIECES), repr(answer))
         check("用户消息也在气泡里", await page.locator(".chat-msg.user").count() >= 1)
+        check(
+            "浏览器保存的全局提示词进入请求",
+            "回答时先给一句话结论" in RECORDED[-1]["payload"]["messages"][0]["content"],
+            RECORDED[-1]["payload"]["messages"][0]["content"][-120:],
+        )
 
         await page.locator("#chatInput").fill("再问一句")
         await page.locator("#chatInput").press("Enter")

@@ -117,8 +117,11 @@ async def main() -> int:
         await page.locator("#btnDocMore").click()
         await page.wait_for_timeout(150)
         check("论文菜单可打开", await page.locator("#docMenu").is_visible())
-        for item in ["#fontPlus", "#btnRetranslate", "#btnExport"]:
+        for item in ["#btnRetranslate", "#btnExport"]:
             check(f"论文菜单包含 {item}", await page.locator(item).is_visible())
+        check("字号已从论文菜单移到阅读栏",
+              not await page.locator("#docMenu #fontPlus").count()
+              and await page.locator("#readerToolbar #fontCtl").count() == 1)
         check("论文菜单不含全局项", not await page.locator("#btnAbout").is_visible())
         await page.keyboard.press("Escape")
         await page.wait_for_timeout(150)

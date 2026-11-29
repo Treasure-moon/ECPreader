@@ -293,6 +293,7 @@ async def main() -> int:
         width_after = await page.locator(".page-pane.src").first.evaluate("el => el.getBoundingClientRect().width")
         check("放大后页面变宽", width_after > width_before + 8, f"{width_before:.0f} → {width_after:.0f}")
         check("缩放百分比更新", (await page.locator("#zoomLabel").inner_text()).strip() == "110%")
+        check("原版模式隐藏字号", not await page.locator("#fontCtl").is_visible())
         await page.locator("#zoomFit").click()
 
         # 只看译文
@@ -310,6 +311,31 @@ async def main() -> int:
         check("逐句对照仍有内容", brows > 10, f"{brows} 段")
         check("逐句模式显示栏目头", await page.locator("#colhead").is_visible())
         check("逐句模式隐藏缩放", not await page.locator("#zoomCtl").is_visible())
+        check("逐句模式显示字号", await page.locator("#fontCtl").is_visible())
+        font_before = int((await page.locator("#fontLabel").inner_text()).strip())
+
+        async def wheel_font(delta: int) -> None:
+            await page.evaluate(
+                "([dy]) => document.getElementById('paper').dispatchEvent("
+                "new WheelEvent('wheel', {deltaY: dy, ctrlKey: true, bubbles: true, cancelable: true}))",
+                [delta],
+            )
+            await page.wait_for_timeout(150)
+
+        await wheel_font(-120)
+        font_after = int((await page.locator("#fontLabel").inner_text()).strip())
+        if font_after == font_before:  # 已经是上限时改测调小
+            await wheel_font(120)
+            font_after = int((await page.locator("#fontLabel").inner_text()).strip())
+            check("Ctrl+滚轮调小逐句字号", font_after < font_before, f"{font_before} → {font_after}")
+        else:
+            check("Ctrl+滚轮调大逐句字号", font_after > font_before, f"{font_before} → {font_after}")
+        # 还原，避免这次检查把字号设置留给后面的检查。
+        step = -120 if font_after < font_before else 120
+        for _ in range(abs(font_after - font_before)):
+            await wheel_font(step)
+        check("字号已还原", int((await page.locator("#fontLabel").inner_text()).strip()) == font_before)
+        await page.wait_for_timeout(700)
         check("逐句模式不再有悬浮按钮", await page.locator(".row-tools").count() == 0)
 
         await page.evaluate(SELECT_SENTENCE)

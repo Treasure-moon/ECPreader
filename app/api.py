@@ -519,6 +519,7 @@ SETTING_VALIDATORS = {
     "update_check": lambda v: isinstance(v, bool),
     "chat_budget": lambda v: isinstance(v, int) and 6000 <= v <= 160000,
     "chat_full_on_summary": lambda v: isinstance(v, bool),
+    "chat_prompt": lambda v: isinstance(v, str) and len(v) <= 2000,
     "free_email": lambda v: isinstance(v, str) and len(v) <= 200,
     "glossary": lambda v: isinstance(v, str) and len(v) <= 8000,
     "ai_base_url": lambda v: isinstance(v, str) and len(v) <= 500,

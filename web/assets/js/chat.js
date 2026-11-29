@@ -6,6 +6,17 @@ import { escapeHtml, toast } from './ui.js';
 const $ = (id) => document.getElementById(id);
 
 const conversations = new Map(); // docId -> [{role, content}]
+
+// 被用户点「忽略」关掉的版本号：只对这一个版本闭嘴，再发新版还会提示。
+const IGNORE_KEY = 'ecp.updateIgnored';
+function ignoredUpdate() {
+  try {
+    return String(localStorage.getItem(IGNORE_KEY) || '');
+  } catch {
+    return '';
+  }
+}
+
 const state = {
   enabled: false,
   model: '',
@@ -18,6 +29,7 @@ const state = {
   truncated: false,
   update: null,      // 最新发布版本（服务端缓存，联网查一次）
   updateTried: false,
+  ignored: ignoredUpdate(),
 };
 
 function els() {
@@ -197,6 +209,7 @@ export function syncDocument(doc) {
     state.messages = nextId ? [...(conversations.get(nextId) || [])] : [];
     state.truncated = false;
   state.range = null;
+    setInfoOpen(false);
     renderLog();
     if (!nextId) closeChat();
   } else {
@@ -225,6 +238,7 @@ export function closeChat() {
   state.controller?.abort();
   state.controller = null;
   setStreaming(false);
+  setInfoOpen(false);
   syncPanel();
 }
 
@@ -282,7 +296,9 @@ function renderUpdateHint() {
   if (!panel || !head) return;
   let node = panel.querySelector('.chat-update');
   const info = state.update;
-  const show = Boolean(info && info.newer && info.latest && info.enabled !== false);
+  const show = Boolean(
+    info && info.newer && info.latest && info.enabled !== false && info.latest !== state.ignored
+  );
   if (!show) {
     node?.remove();
     return;
@@ -292,6 +308,23 @@ function renderUpdateHint() {
     node.className = 'chat-update';
     const text = document.createElement('span');
     text.className = 'chat-update-text';
+    const actions = document.createElement('div');
+    actions.className = 'chat-update-actions';
+    const ignore = document.createElement('button');
+    ignore.type = 'button';
+    ignore.className = 'chat-update-ignore';
+    ignore.textContent = '忽略此版本';
+    ignore.title = '忽略这个版本；以后发布更新的版本时仍会提示';
+    ignore.addEventListener('click', () => {
+      const latest = state.update?.latest || '';
+      state.ignored = latest;
+      try {
+        localStorage.setItem(IGNORE_KEY, latest);
+      } catch {
+        /* 存不进去也没关系，本次关掉即可 */
+      }
+      node.remove();
+    });
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'chat-update-btn';
@@ -301,7 +334,8 @@ function renderUpdateHint() {
         url: 'https://github.com/Treasure-moon/ECPreader/releases/latest',
       }).catch(() => {});
     });
-    node.append(text, button);
+    actions.append(ignore, button);
+    node.append(text, actions);
     head.after(node);
   }
   node.querySelector('.chat-update-text').textContent = `有新版 ${info.latest}，你用的是 ${info.current}`;
@@ -328,6 +362,54 @@ async function checkUpdates() {
     }
   } catch {
     /* 版本检查失败不影响对话 */
+  }
+}
+
+// ---------------------------------------------------- 使用说明 / 全局提示词
+// 免责声明不再常驻在输入框下面占位置，收进标题栏的「!」里；
+// 同一处可以写全局提示词，服务端会附加到每次对话的系统提示里。
+function infoOpen() {
+  const box = $('chatInfo');
+  return Boolean(box && !box.hidden);
+}
+
+function setInfoOpen(open) {
+  const box = $('chatInfo');
+  if (!box) return;
+  box.hidden = !open;
+  $('btnChatInfo')?.setAttribute('aria-expanded', String(Boolean(open)));
+  if (open) {
+    const status = $('chatPromptStatus');
+    if (status) status.textContent = '';
+    loadPrompt();
+  }
+}
+
+async function loadPrompt() {
+  try {
+    const data = await api.get('/api/settings');
+    const field = $('chatPrompt');
+    if (field && infoOpen()) field.value = String(data.settings?.chat_prompt || '');
+  } catch {
+    /* 读不到就留空；用户仍可输入并保存 */
+  }
+}
+
+async function savePrompt() {
+  const field = $('chatPrompt');
+  if (!field) return;
+  const status = $('chatPromptStatus');
+  const button = $('btnChatPromptSave');
+  if (button) button.disabled = true;
+  if (status) status.textContent = '保存中…';
+  try {
+    await api.put('/api/settings', { settings: { chat_prompt: field.value.slice(0, 2000) } });
+    field.value = field.value.trim();
+    if (status) status.textContent = field.value ? '已保存' : '已清空';
+  } catch {
+    if (status) status.textContent = '保存失败，稍后再试';
+  } finally {
+    if (button) button.disabled = false;
   }
 }
 
@@ -513,6 +595,15 @@ export function initChat() {
     showEmpty(true);
     input?.focus();
   });
+  $('btnChatInfo')?.addEventListener('click', () => setInfoOpen(!infoOpen()));
+  $('btnChatInfoClose')?.addEventListener('click', () => setInfoOpen(false));
+  $('btnChatPromptSave')?.addEventListener('click', savePrompt);
+  $('chatPrompt')?.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+      event.preventDefault();
+      savePrompt();
+    }
+  });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (state.streaming) {
@@ -537,12 +628,22 @@ export function initChat() {
     if (!chip) return;
     if (!state.streaming) send(chip.dataset.prompt || chip.textContent || '', { full: chip.dataset.full === '1' });
   });
+  // 点「!」以外的地方收起说明面板（保存按钮在面板内部，不受影响）。
+  document.addEventListener('click', (event) => {
+    if (!state.open || !infoOpen()) return;
+    if (event.target.closest('#chatInfo') || event.target.closest('#btnChatInfo')) return;
+    setInfoOpen(false);
+  });
   // Esc 关掉助手：捕获阶段先处理，避免同时退出全屏或关掉别的弹层。
   document.addEventListener(
     'keydown',
     (event) => {
       if (event.key === 'Escape' && state.open) {
         event.stopPropagation();
+        if (infoOpen()) {
+          setInfoOpen(false);
+          return;
+        }
         closeChat();
       }
     },

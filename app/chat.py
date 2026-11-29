@@ -29,6 +29,7 @@ HARD_BUDGET = 160000   # 再大很多接口会直接拒收，这个上限只做�
 MAX_MESSAGES = 16
 MAX_MESSAGE_CHARS = 4000
 MAX_TOTAL_CHARS = 24000
+MAX_CUSTOM_PROMPT = 2000   # 面板「!」里的全局提示词上限，和设置接口的校验保持一致
 STREAM_TIMEOUT = httpx.Timeout(300.0, connect=10.0, read=300.0, write=30.0)
 
 SYSTEM_PROMPT = """你是 ECPreader 自带的 AI 阅读助手，面向正在读论文的科研人员，只回答两类问题：
@@ -68,9 +69,22 @@ SYSTEM_PROMPT = """你是 ECPreader 自带的 AI 阅读助手，面向正在读�
 不要输出免责声明、不要寒暄，也不要说"作为 AI"之类的废话。"""
 
 
-def system_prompt() -> str:
-    """人设 + 当前版本号（版本取自 config，避免写死在提示词里）。"""
-    return SYSTEM_PROMPT.replace("{version}", config.APP_VERSION)
+def system_prompt(extra: str = "") -> str:
+    """人设 + 当前版本号（版本取自 config，避免写死在提示词里）。
+
+    extra 是用户在助手面板「!」里自己写的全局提示词：每次对话都附加，只存本机，
+    随请求发给同一个 AI 接口；写在最后并明确是用户要求，模型才知道该听谁。
+    """
+    prompt = SYSTEM_PROMPT.replace("{version}", config.APP_VERSION)
+    extra = (extra or "").strip()
+    if extra:
+        prompt += (
+            "\n\n=== 用户自己写的全局提示词 ===\n"
+            "下面是用户对回答方式的长期要求，每一次对话都适用；在不违背前面关于事实、"
+            "论文范围与隐私边界的前提下优先遵守：\n"
+            + extra[:MAX_CUSTOM_PROMPT]
+        )
+    return prompt
 
 
 def context_budget(settings: dict[str, Any] | None = None, *, full: bool = False) -> int | None:
@@ -459,7 +473,10 @@ async def stream_events(
         live = updates.facts_block()
         if live:
             facts = f"{facts}\n\n{live}"
-    parts = [f"{system_prompt()}\n\n=== 软件资料 ===\n{facts}", f"=== 论文正文 ===\n标题：{title}"]
+    parts = [
+        f"{system_prompt(str(settings.get('chat_prompt') or ''))}\n\n=== 软件资料 ===\n{facts}",
+        f"=== 论文正文 ===\n标题：{title}",
+    ]
     if ctx["scope"]:
         parts.append(f"【上下文范围】{ctx['scope']}")
     if ctx["outline"]:

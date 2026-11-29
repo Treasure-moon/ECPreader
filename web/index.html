@@ -63,13 +63,18 @@
       <button class="btn icon tiny" id="zoomIn" title="放大">＋</button>
       <button class="btn icon tiny" id="zoomFit" title="恢复为适应宽度">⤢</button>
     </div>
+    <div class="font-ctl" id="fontCtl" hidden title="逐句阅读的正文字号（Ctrl+滚轮也可调）">
+      <button class="btn icon tiny" id="fontMinus" title="减小字号">−</button>
+      <span id="fontLabel">16</span>
+      <button class="btn icon tiny" id="fontPlus" title="增大字号">＋</button>
+    </div>
   </div>
   <div class="action-group">
     <button class="btn icon" id="btnBlockCopy" title="复制选中内容；没有选中时复制整段中英对照" disabled>⧉</button>
     <button class="btn icon" id="btnBlockRetranslate" title="重新翻译当前选中或点选的段落" disabled>↻</button>
     <button class="btn icon" id="btnSearch" title="查找原文或译文（Ctrl+F）">⌕</button>
     <button class="btn icon" id="btnFocus" title="全屏阅读（Esc 退出）">⛶</button>
-    <button class="btn icon" id="btnDocMore" title="本篇文档：字号、重译、导出">⋯</button>
+    <button class="btn icon" id="btnDocMore" title="本篇文档：重译、导出">⋯</button>
   </div>
 </div>
 
@@ -89,14 +94,6 @@
 </div>
 
 <div id="docMenu" class="menu more-menu" hidden role="menu" aria-label="本篇文档">
-  <div class="menu-row"><span>正文字号</span>
-    <div class="font-ctl">
-      <button class="btn icon tiny" id="fontMinus" title="减小字号">−</button>
-      <span id="fontLabel">16</span>
-      <button class="btn icon tiny" id="fontPlus" title="增大字号">＋</button>
-    </div>
-  </div>
-  <div class="menu-sep"></div>
   <button id="btnRetranslate" role="menuitem">重新翻译全文</button>
   <button id="btnExport" role="menuitem">导出为…</button>
 </div>
@@ -370,6 +367,13 @@
     </header>
     <div class="dialog-body about-body">
       <p class="about-version">版本 <strong id="aboutVersion">__ECP_VERSION__</strong><span>本地运行 · 数据不出电脑 · 无遥测</span></p>
+      <div class="about-update" id="aboutUpdate" hidden>
+        <div class="about-update-text">
+          <strong id="aboutUpdateTitle">发现新版本</strong>
+          <span id="aboutUpdateText"></span>
+        </div>
+        <button class="btn small primary" id="btnAboutUpdate" type="button">查看更新</button>
+      </div>
       <p class="about-intro">把 PDF / Word 论文拖进窗口：左侧保留论文原貌，右侧在同一位置显示中文译文；也可以切换到逐句对照，选中句子两边同步高亮，双击单词查看词典释义和语境意译。配置好自己的 AI 接口后，右下角的 ✦ 按钮会打开阅读助手，它读过当前这篇论文，可以帮你总结、拆解、答疑，也能回答 ECPreader 自身的使用问题。</p>
       <dl class="about-facts">
         <div><dt>作者</dt><dd>Treasure_moon</dd></div>
@@ -469,10 +473,26 @@
       </div>
     </div>
     <div class="chat-head-actions">
+      <button class="btn icon tiny" id="btnChatInfo" type="button" title="使用说明、免责声明与全局提示词" aria-label="使用说明与全局提示词" aria-expanded="false">!</button>
       <button class="btn icon tiny" id="btnChatClear" type="button" title="清空这次对话" aria-label="清空对话">↺</button>
       <button class="btn icon tiny" id="btnChatClose" type="button" title="关闭（Esc）" aria-label="关闭 AI 助手">✕</button>
     </div>
   </header>
+  <div class="chat-info" id="chatInfo" hidden role="dialog" aria-label="使用说明与全局提示词">
+    <div class="chat-info-head">
+      <strong>使用说明与免责声明</strong>
+      <button class="btn icon tiny" id="btnChatInfoClose" type="button" title="关闭" aria-label="关闭说明">✕</button>
+    </div>
+    <p class="chat-info-text">
+      AI 回答由你在设置里填写的第三方接口生成，费用、错误、产物及由此带来的隐私风险由你自行承担。ECPreader 只把问题、论文正文和你填写的全局提示词发给该接口；你在设置里填写的 API Key、邮箱等只保存在本机，不会出现在对话请求里。打开助手时会向项目仓库查一次最新版本号（可在设置里关闭）。
+    </p>
+    <label class="chat-info-label" for="chatPrompt">全局提示词<span>每次对话都会带上，只保存在本机</span></label>
+    <textarea id="chatPrompt" rows="3" maxlength="2000" placeholder="例如：回答尽量简短；涉及公式时一步步推导；用中文解释术语…"></textarea>
+    <div class="chat-info-foot">
+      <span class="chat-info-status" id="chatPromptStatus" role="status"></span>
+      <button class="btn small primary" id="btnChatPromptSave" type="button">保存</button>
+    </div>
+  </div>
   <div class="chat-log" id="chatLog" role="log" aria-live="polite">
     <div class="chat-empty" id="chatEmpty">
       <p class="chat-empty-title">这篇论文，哪里没读懂？</p>
@@ -488,9 +508,6 @@
     <textarea id="chatInput" rows="1" placeholder="总结、分析、名词解释…" spellcheck="false"></textarea>
     <button class="btn small primary" id="chatSend" type="submit" aria-label="发送">发送</button>
   </form>
-  <p class="chat-disclaimer">
-    AI 回答由你在设置里填写的第三方接口生成，费用、错误、产物及由此带来的隐私风险由你自行承担。ECPreader 只把问题与论文正文发给该接口；你在设置里填写的 API Key、邮箱等只保存在本机，不会出现在对话请求里。打开助手时会向项目仓库查一次最新版本号（可在设置里关闭）。
-  </p>
 </aside>
 
 <div id="toasts" class="toasts" aria-live="polite"></div>
