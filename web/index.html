@@ -290,8 +290,9 @@
           <h3 class="group-title">翻译范围</h3>
           <div class="switch-row">
             <label class="switch"><input type="checkbox" id="trRefs"><span>翻译参考文献</span></label>
-            <label class="switch"><input type="checkbox" id="trFormulas"><span>翻译公式（通常保留原样）</span></label>
+            <label class="switch" title="含文字说明的公式段落会自动翻译；这个开关只决定纯公式块要不要送翻译"><input type="checkbox" id="trFormulas"><span>翻译纯公式块</span></label>
           </div>
+          <small class="field-hint">含公式的正文段落会自动翻译；纯公式默认保留原文，只有打开「翻译纯公式块」才会送翻译，译文会显示在逐句视图和原版覆盖层里。</small>
         </div>
 
         <div class="settings-group">

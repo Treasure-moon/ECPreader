@@ -12,11 +12,12 @@ if str(ROOT) not in sys.path:
 
 from app.db import _align_translation
 from app.parsers import parse_document
+from app.parsers.common import _looks_like_formula, looks_like_prose
 from app.startup_guard import StartupGuard
 from app.translate.errors import TranslationError
 from app.translate.free import FreeTranslator
 from app.translate.mathmask import mask_math, restore_math
-from app.translate.pipeline import Job, _run_free
+from app.translate.pipeline import Job, _run_free, is_eligible
 
 ROOT = Path(__file__).resolve().parent.parent
 PDF = ROOT / "data" / "uploads" / "8a95514233f942f0a8872b5e83a03475.pdf"
@@ -40,6 +41,8 @@ def check_parser() -> None:
 
     for block in formulas:
         assert len(re.findall(r"\b[a-z]{3,}\b", block["text"])) < 3, block["text"]
+        assert not looks_like_prose(block["text"]), block["text"]
+    assert result["meta"]["parser_version"] >= 6, result["meta"]
     print(f"PASS parser · {len(toc)} 条目录 / {len(formulas)} 个公式块")
 
 
@@ -71,8 +74,28 @@ def check_db_alignment() -> None:
         "type": "formula",
         "segments": [{"sid": "b6s0", "src": "x = 1"}],
     }
-    assert _align_translation(formula, {"status": "done", "segments": {"b8s0": "x"}}) is None
-    print("PASS db · 旧译文 sid 重映射 / 公式译文丢弃")
+    kept = _align_translation(formula, {"status": "done", "segments": {"b8s0": "x"}})
+    assert kept and kept["segments"] == {"b6s0": "x"}, kept
+    print("PASS db · 旧译文 sid 重映射 / 公式译文保留")
+
+
+def check_formula_prose() -> None:
+    prose = "Let X be the source point cloud with N points, represented as X = {xi|xi ∈R3}N"
+    pure = "Vi,d = Xr1,d + Lk (α, σ) (7)"
+    assert looks_like_prose(prose), prose
+    assert not looks_like_prose(pure), pure
+    assert not _looks_like_formula(prose, {"MSBM10"}, 0.13)
+    assert _looks_like_formula(pure, {"Times-Italic"}, 0.1), pure
+
+    def block(kind: str, text: str) -> dict:
+        return {"type": kind, "text": text, "segments": [{"sid": "b0s0", "src": text}]}
+
+    settings = {"translate_formulas": False, "translate_references": False}
+    assert is_eligible(block("formula", prose), settings, force=False, selected=None)
+    assert not is_eligible(block("formula", pure), settings, force=False, selected=None)
+    assert not is_eligible(block("header", "IEEE TRANSACTIONS ON IMAGE PROCESSING"), settings, force=True, selected=None)
+    assert is_eligible(block("formula", pure), {**settings, "translate_formulas": True}, force=False, selected=None)
+    print("PASS formula · 含公式正文可译 / 纯公式默认保留 / 页眉始终跳过")
 
 
 async def check_free_retry() -> None:
@@ -216,6 +239,7 @@ def main() -> int:
     check_parser()
     check_mathmask()
     check_db_alignment()
+    check_formula_prose()
     check_external_links()
     check_version_refs()
     check_startup_guard()

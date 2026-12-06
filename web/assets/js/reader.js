@@ -143,7 +143,18 @@ function placeholderHtml() {
 function targetHtml(block) {
   const type = block.type;
   if (type === 'formula') {
-    const text = (block.segments || []).map((segment) => segment.src).join(' ');
+    // 旧文档里“带公式的正文”可能还留在 formula 类型上；只要已经有译文就显示，
+    // 否则纯公式仍然保留原文。重新解析后这类块会变成普通段落。
+    const translated = translatedSegments(block);
+    if (translated) {
+      const html = (block.segments || [])
+        .map((segment) => `<span class="seg" data-sid="${escapeHtml(segment.sid)}">${escapeHtml(translated[segment.sid] || '')}</span>`)
+        .join(' ')
+        .trim();
+      if (html) {
+        return `${html}<div class="formula-note">机器翻译，公式与变量以原文为准</div>`;
+      }
+    }
     return `${segmentsHtml(block.segments || [])}<div class="formula-note">公式保留原文，不做翻译</div>`;
   }
   if (type === 'reference') {

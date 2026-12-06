@@ -116,6 +116,7 @@ async def main() -> int:
                 target = items.nth(index)
                 break
         target = target or items.nth(0)
+        opened_doc_id = await target.get_attribute("data-doc-id") or ""
         await target.click()
 
         await page.wait_for_selector(".page-pair", timeout=40000)
@@ -148,6 +149,30 @@ async def main() -> int:
         overlays = await page.locator(".ov-block").count()
         check("原文页有可选中文字层", words > 50, f"{words} 个单词")
         check("译文页有覆盖译文", overlays > 0, f"{overlays} 段")
+        margin_overlays = await page.evaluate(
+            """async (docId) => {
+              const token = document.querySelector('meta[name="ecp-token"]')?.content || '';
+              const response = await fetch(`/api/documents/${docId}`, { headers: { 'X-ECP-Token': token } });
+              const payload = await response.json();
+              const doc = payload.document || {};
+              const heights = new Map((doc.pages_meta || []).map((meta) => [meta.n, meta.h]));
+              const translatable = new Set(['title', 'heading', 'paragraph', 'caption', 'list', 'formula']);
+              const bottom = (doc.blocks || []).filter((block) => {
+                const height = heights.get(block.page);
+                return translatable.has(block.type) && block.bbox && height
+                  && block.translation?.status === 'done' && block.bbox[3] > height * 0.945;
+              }).map((block) => block.seq);
+              const drawn = new Set([...document.querySelectorAll('.ov-block[data-seq]')].map((node) => Number(node.dataset.seq)));
+              return { bottom, missing: bottom.filter((seq) => !drawn.has(seq)), version: doc.meta?.parser_version || 0 };
+            }""",
+            opened_doc_id,
+        )
+        check(
+            "页面底部的译文也会覆盖显示",
+            bool(margin_overlays["bottom"]) and not margin_overlays["missing"],
+            f"{len(margin_overlays['bottom'])} 段底部译文 / 缺 {margin_overlays['missing'][:5]}",
+        )
+        check("旧文档打开后自动重新识别", margin_overlays["version"] >= 6, str(margin_overlays["version"]))
         check("原文不再有点击热区遮挡", await page.locator(".hit").count() == 0)
 
         font_size = await page.locator(".ov-block").first.evaluate(

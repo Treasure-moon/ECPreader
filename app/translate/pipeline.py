@@ -9,12 +9,11 @@ from typing import Any
 
 from .. import db, security
 from ..config import AI_PRESETS
+from ..parsers.common import looks_like_prose
 from .ai import AITranslator
 from .errors import TranslationError, error_payload
 from .free import FreeTranslator, needs_translation
 from .mathmask import mask_math, restore_math
-
-SKIP_TYPES = {"formula", "header"}
 
 # 这些错误继续请求也没有意义：额度/凭据/配置问题必须立刻停下并提示用户。
 FATAL_CODES = {
@@ -141,8 +140,13 @@ def is_eligible(
     if selected is not None and seq not in selected:
         return False
     block_type = block.get("type")
-    if block_type in SKIP_TYPES and not settings.get("translate_formulas"):
+    if block_type == "header":
+        # 页眉永远不翻译；“翻译公式”开关不该顺带打开页眉。
         return False
+    if block_type == "formula" and not settings.get("translate_formulas"):
+        # 与公式混排的正文（被 PDF 拆成公式块）仍然要翻译；纯公式默认保留。
+        if not looks_like_prose(block_source_text(block)):
+            return False
     if block_type == "reference" and not settings.get("translate_references"):
         return False
     if not block_segments(block):
@@ -649,11 +653,8 @@ async def retranslate_block(doc_id: str, seq: int, mode: str | None = None) -> d
     block = next((b for b in blocks if int(b["seq"]) == seq), None)
     if block is None:
         raise TranslationError("parse_error", message="段落不存在")
-    if block.get("type") in SKIP_TYPES:
-        raise TranslationError(
-            "empty_result",
-            message="页眉不参与翻译" if block.get("type") == "header" else "公式保持原样，不参与翻译",
-        )
+    if block.get("type") == "header":
+        raise TranslationError("empty_result", message="页眉不参与翻译")
     segments = block_segments(block)
     if not segments:
         raise TranslationError("empty_result", message="该段没有可翻译的文字")

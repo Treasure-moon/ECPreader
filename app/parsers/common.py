@@ -288,6 +288,37 @@ def _looks_like_heading(
     return False, 0
 
 
+_PROSE_FUNCTION_RE = re.compile(
+    r"\b(?:the|is|are|was|were|of|to|and|in|for|with|that|this|can|be|as|by|"
+    r"from|on|at|it|we|our|which|where|when|using|based|denote|denotes|"
+    r"represent|represents|obtain|obtained|given|shows|shown|follows|"
+    r"respectively|however|therefore|thus|also|has|have|had|not|than|"
+    r"while|if|its|their|there|these|those|such|may|will|would|could|"
+    r"should|each|both|other|into|over|under|between|during|after|before)\b",
+    re.IGNORECASE,
+)
+
+
+def looks_like_prose(text: str) -> bool:
+    """判断一段文字是不是带公式的正文，而不是纯公式。
+
+    PDF 常把行内公式拆成独立文本块，块里只剩 “... = {xi|xi ∈ R3}N” 或
+    “i=1, and Y be the target point cloud ...”。只看数学符号会误判成公式，
+    于是整块被跳过、和公式相连的正文永远没有译文。这里用虚词和英文实词
+    的数量做一次兜底：真正的公式几乎没有 the/of/and 这类词。
+    """
+    stripped = (text or "").strip()
+    if len(stripped) < 24:
+        return False
+    lower_words = [word for word in re.findall(r"[A-Za-z]{2,}", stripped) if word.islower()]
+    functions = _PROSE_FUNCTION_RE.findall(stripped)
+    if len(lower_words) >= 6 and len(functions) >= 3:
+        return True
+    if len(lower_words) >= 4 and len(functions) >= 2 and re.search(r"[.!?;]", stripped):
+        return True
+    return False
+
+
 def _looks_like_formula(text: str, fonts: set[str], italic_ratio: float) -> bool:
     stripped = text.strip()
     if not stripped:
@@ -298,6 +329,9 @@ def _looks_like_formula(text: str, fonts: set[str], italic_ratio: float) -> bool
     clean = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", stripped).strip()
     if not clean:
         return True
+    # 含公式的正文（“Let X be ... represented as ...”）不是公式块。
+    if looks_like_prose(clean):
+        return False
     if len(clean) > 260:
         return False
     # 只有数字、标点、括号的块（公式编号、根号残片、单个运算符）。

@@ -219,9 +219,6 @@ def _align_translation(
     """
     if not translation or translation.get("status") != "done":
         return translation
-    # 公式块不翻译；旧版本可能把公式当段落译过，重新解析后必须丢弃。
-    if block.get("type") == "formula":
-        return None
     segments = translation.get("segments")
     if not isinstance(segments, dict) or not segments:
         return translation

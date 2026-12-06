@@ -351,8 +351,8 @@ function withDocContext(info) {
 
 async function ensureLayoutReady(document) {
   if (!document || document.filetype !== 'pdf') return document;
-  // parser_version 5：目录会过滤掉页眉/图注/公式残片，页眉不再当标题。
-  const outdated = Number(document.meta?.parser_version || 0) < 5;
+  // parser_version 6：含公式的正文不再被当成公式跳过；旧文档打开时自动重新识别。
+  const outdated = Number(document.meta?.parser_version || 0) < 6;
   if (supportsLayout(document) && !outdated) return document;
   if (state.reparsed.has(document.id)) return document;
   state.reparsed.add(document.id);

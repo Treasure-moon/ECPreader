@@ -1,7 +1,7 @@
 import { api } from './api.js';
 
 const paper = document.getElementById('paper');
-const TRANSLATABLE = new Set(['title', 'heading', 'paragraph', 'caption', 'list']);
+const TRANSLATABLE = new Set(['title', 'heading', 'paragraph', 'caption', 'list', 'formula']);
 
 let doc = null;
 let pages = [];
@@ -85,11 +85,6 @@ function makePane(pageMeta, side) {
   return pane;
 }
 
-function isPageMargin(block, pageMeta) {
-  if (!block.bbox) return false;
-  return block.bbox[1] < pageMeta.h * 0.055 || block.bbox[3] > pageMeta.h * 0.945;
-}
-
 // --------------------------------------------------------------- 可选文本层
 function addTextLayer(box, pageMeta) {
   const layer = document.createElement('div');
@@ -150,7 +145,6 @@ function renderWords(layer, data, pageMeta) {
 function addOverlays(box, pageMeta) {
   for (const block of blocksByPage.get(pageMeta.n) || []) {
     if (!TRANSLATABLE.has(block.type) || !block.bbox) continue;
-    if (isPageMargin(block, pageMeta)) continue;
     if (block.translation?.status !== 'done') continue;
     box.appendChild(overlayNode(block, pageMeta));
   }

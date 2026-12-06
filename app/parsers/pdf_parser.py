@@ -274,6 +274,8 @@ def _demoted_type(text: str, level: int) -> str | None:
         return "paragraph"
     if common.TOC_CAPTION_RE.match(stripped) or common.CAPTION_RE.match(stripped):
         return "caption"
+    if common.looks_like_prose(stripped):
+        return "paragraph"
     if any(ch in common.TOC_MATH_CHARS for ch in stripped):
         return "formula"
     # 作者行：一串逗号分隔的姓名 + 单位角标。
@@ -412,6 +414,23 @@ def _pick_title_item(
         return None
     candidates.sort(key=lambda entry: (-entry[0], entry[1]))
     return candidates[0][2]
+
+
+def _reclassify_prose_formulas(blocks: list[dict[str, Any]]) -> None:
+    """把“带公式的正文”从公式块里救回来。
+
+    PDF 把行内公式拆成独立文本块时，整句可能只剩公式和零散英文，字号/字体
+    又很像公式，前面所有规则都可能判成 formula。这些块一旦被跳过，和公式
+    相连的正文就永远没有译文；这里统一改回段落，交给翻译层处理（符号仍由
+    mathmask 保护）。
+    """
+    for block in blocks:
+        if block.get("type") != "formula":
+            continue
+        if common.looks_like_prose(block.get("text") or ""):
+            block["type"] = "paragraph"
+            block["level"] = 0
+            block["note"] = ""
 
 
 def parse_pdf(path: Path, filename: str) -> dict[str, Any]:
@@ -582,6 +601,7 @@ def parse_pdf(path: Path, filename: str) -> dict[str, Any]:
         _merge_title_lines(blocks, body_size)
         _merge_heading_continuations(blocks)
         _prune_heading_noise(blocks, [height for _, height in page_sizes])
+        _reclassify_prose_formulas(blocks)
         common.attach_segments(blocks)
         toc = common.build_toc(blocks)
 
@@ -610,7 +630,7 @@ def parse_pdf(path: Path, filename: str) -> dict[str, Any]:
                 "body_size": body_size,
                 "pages": len(pages_raw),
                 "format": "pdf",
-                "parser_version": 5,
+                "parser_version": 6,
                 "pages_meta": pages_meta,
             },
         }

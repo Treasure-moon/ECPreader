@@ -97,8 +97,13 @@ async def main() -> int:
         # 从当前文档的译文里挑一个出现最多的两字词，避免绑死某篇论文的用词。
         term = await page.evaluate(
             """() => {
-                const tgt = [...document.querySelectorAll('.brow .pane.tgt')]
-                    .map((node) => node.innerText).join('\\n');
+                const tgt = [...document.querySelectorAll('.brow .pane.tgt')].map((node) => {
+                    // 公式提示、参考文献提示和「翻译此段」占位不是可查找的译文。
+                    const clone = node.cloneNode(true);
+                    clone.querySelectorAll('.formula-note, .ref-note, .tgt-placeholder, .block-error')
+                        .forEach((extra) => extra.remove());
+                    return clone.innerText;
+                }).join('\\n');
                 const counts = new Map();
                 for (const match of tgt.matchAll(/[\\u4e00-\\u9fff]{2}/g)) {
                     counts.set(match[0], (counts.get(match[0]) || 0) + 1);

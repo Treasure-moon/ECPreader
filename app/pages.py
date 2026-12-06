@@ -133,7 +133,7 @@ def sentence_around(paragraph: str, word: str) -> str:
         end += 1
     return text[start:end].strip()[:400]
 
-TRANSLATABLE_TYPES = {"title", "heading", "paragraph", "caption", "list"}
+TRANSLATABLE_TYPES = {"title", "heading", "paragraph", "caption", "list", "formula"}
 
 
 def _segment_ranges(block: dict[str, Any]) -> list[tuple[int, int, str]]:
